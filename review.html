@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>harness-sync review</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1b; --mute:#6b6a65; --line:#e3e1db; --ok:#1f7a4d; --no:#a33a2b; --warn:#8a5a00; --accent:#2b4fd8; --sess:#6a3fb5; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --card:#1f1f1d; --ink:#ecebe6; --mute:#9a988f; --line:#33322f; --ok:#5cc28f; --no:#e07a6a; --warn:#d9a640; --accent:#8aa2ff; --sess:#b49aff; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:28px 32px 8px; max-width:1100px; margin:auto; }
+  h1 { font-size:22px; margin:0 0 4px; letter-spacing:-.01em; }
+  header p { margin:4px 0 0; color:var(--mute); max-width:78ch; font-size:14px; }
+  code { font:13px ui-monospace, "Cascadia Code", Consolas, monospace; background:var(--card); border:1px solid var(--line); border-radius:4px; padding:0 4px; }
+  .bar { position:sticky; top:0; z-index:2; background:var(--bg); border-bottom:1px solid var(--line); }
+  .bar > div { max-width:1100px; margin:auto; padding:12px 32px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  button, input, select { font:inherit; color:inherit; }
+  .tab, .chip { border:1px solid var(--line); background:var(--card); padding:5px 12px; border-radius:999px; cursor:pointer; }
+  .tab[aria-pressed=true], .chip[aria-pressed=true] { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+  .sep { width:1px; height:22px; background:var(--line); margin:0 4px; }
+  input[type=search] { flex:1; min-width:180px; border:1px solid var(--line); background:var(--card); border-radius:8px; padding:6px 10px; }
+  main { max-width:1100px; margin:auto; padding:12px 32px 140px; }
+  .row { display:grid; grid-template-columns: 1fr auto; gap:6px 16px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:8px 0; }
+  .name { font:600 14px/1.3 ui-monospace, "Cascadia Code", Consolas, monospace; word-break:break-all; }
+  .meta { color:var(--mute); font-size:13px; }
+  .kind { display:inline-block; font-size:11px; text-transform:uppercase; letter-spacing:.06em; border:1px solid var(--line); border-radius:4px; padding:0 5px; margin-right:6px; color:var(--mute); }
+  .desc { grid-column:1 / -1; opacity:.85; font-size:14px; }
+  .note { grid-column:1 / -1; color:var(--warn); font-size:13px; }
+  .acts { display:flex; gap:6px; align-items:start; flex-wrap:wrap; justify-content:end; }
+  .acts button, select { border:1px solid var(--line); background:transparent; border-radius:7px; padding:4px 10px; cursor:pointer; }
+  .acts .yes:hover, .acts .yes.on { background:var(--ok); color:var(--bg); border-color:var(--ok); }
+  .acts .no:hover, .acts .no.on { background:var(--no); color:var(--bg); border-color:var(--no); }
+  .hs { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:6px; }
+  .h { border:1px solid var(--line); border-radius:6px; padding:2px 8px; font-size:12px; cursor:pointer; background:transparent; }
+  .h b { font-weight:600; }
+  .h.always { border-color:var(--ok); color:var(--ok); }
+  .h.session { border-color:var(--sess); color:var(--sess); }
+  .h.off { color:var(--mute); text-decoration:line-through; }
+  .h.block { border-style:dashed; border-color:var(--no); color:var(--no); }
+  .h .dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:5px; background:currentColor; }
+  .h.warn .dot { background:var(--warn); }
+  .h.set { background:var(--bg); font-weight:600; }
+  .empty { color:var(--mute); padding:40px 0; text-align:center; }
+  details.help { max-width:1100px; margin:8px auto 0; padding:0 32px; color:var(--mute); font-size:14px; }
+  details.help summary { cursor:pointer; color:var(--ink); }
+  footer { position:fixed; bottom:0; left:0; right:0; background:var(--card); border-top:1px solid var(--line); }
+  footer > div { max-width:1100px; margin:auto; padding:10px 32px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .primary { background:var(--accent); color:var(--bg); border:0; border-radius:8px; padding:8px 16px; cursor:pointer; font-weight:600; }
+  .ghost { background:transparent; border:1px solid var(--line); border-radius:8px; padding:7px 12px; cursor:pointer; }
+  pre { max-height:40vh; overflow:auto; margin:0; padding:10px 32px; font-size:12px; background:var(--bg); border-top:1px solid var(--line); white-space:pre-wrap; }
+  pre:empty { display:none; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>harness-sync review</h1>
+  <p>Approve what may be shared, then choose how each item reaches the other harnesses. <b>Always</b> installs it globally.
+    <b>Session</b> keeps it out until you start a session with it. <b>Off</b> leaves it only where you installed it.
+    The chips under each item override the mode for one harness (bold = overridden); click to cycle always → session → off → back to the item mode. Dashed red means it won't work there; an amber dot means it may need care.</p>
+</header>
+<details class="help"><summary>Using session items</summary>
+  <p>Per launch: <code>node harness-sync.mjs run claude</code> starts Claude with every session item (or <code>--with a,b</code>). Codex takes MCP servers this way. OpenCode and AGY have no per-launch switch.</p>
+  <p>Per project: <code>node harness-sync.mjs project &lt;folder&gt; --add a,b</code> switches items on in that folder for Claude, Codex and OpenCode; <code>--remove a,b</code> undoes it. Files it creates are kept out of git.</p>
+  <p id="projects"></p>
+</details>
+<div class="bar"><div>
+  <button class="tab" data-tab="pending">Pending <span id="c-pending"></span></button>
+  <button class="tab" data-tab="approved">Approved <span id="c-approved"></span></button>
+  <button class="tab" data-tab="rejected">Rejected <span id="c-rejected"></span></button>
+  <span class="sep"></span>
+  <button class="chip" data-kind="">All</button>
+  <button class="chip" data-kind="skill">Skills</button>
+  <button class="chip" data-kind="mcp">MCP</button>
+  <button class="chip" data-kind="agent">Agents</button>
+  <button class="chip" data-kind="command">Commands</button>
+  <span class="sep"></span>
+  <button class="chip" data-filter="issues">Has issues</button>
+  <input type="search" id="q" placeholder="Filter by name, source or description" aria-label="Filter">
+</div></div>
+<main id="list" aria-live="polite"></main>
+<footer>
+  <pre id="log"></pre>
+  <div>
+    <button class="primary" id="sync">Apply &amp; sync now</button>
+    <button class="ghost" id="all-yes">Approve all shown</button>
+    <button class="ghost" id="all-no">Reject all shown</button>
+    <span class="meta" id="msg"></span>
+  </div>
+</footer>
+<script>
+const token = location.hash.slice(1);
+const api = (url, body) => fetch(url, { method: body ? 'POST' : 'GET', headers: { 'x-token': token, 'content-type': 'application/json' }, body: body && JSON.stringify(body) })
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+let items = [], harnesses = [], supports = {}, defaults = {}, tab = 'pending', kind = '', issuesOnly = false;
+const $ = s => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const modeOf = (i, h) => (i.harness && i.harness[h]) || i.mode || defaults[i.kind] || 'always';
+const NEXT = { always: 'session', session: 'off', off: null };
+
+function shown() {
+  const q = $('#q').value.toLowerCase();
+  return items.filter(i => i.status === tab && (!kind || i.kind === kind) && (!issuesOnly || (i.compat && Object.keys(i.compat).length)) &&
+    (!q || [i.name, i.from, i.desc].join(' ').toLowerCase().includes(q)));
+}
+function render() {
+  for (const s of ['pending', 'approved', 'rejected']) $('#c-' + s).textContent = items.filter(i => i.status === s).length;
+  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === tab));
+  document.querySelectorAll('.chip[data-kind]').forEach(b => b.setAttribute('aria-pressed', b.dataset.kind === kind));
+  $('.chip[data-filter]').setAttribute('aria-pressed', issuesOnly);
+  const list = $('#list'); list.replaceChildren();
+  const rows = shown();
+  if (!rows.length) { list.append(el('div', 'empty', 'Nothing here.')); return; }
+  for (const i of rows.slice(0, 400)) {
+    const row = el('div', 'row');
+    const head = el('div');
+    head.append(el('span', 'kind', i.kind), el('span', 'name', i.name));
+    head.append(el('div', 'meta', `from ${i.from}${i.since ? ' · seen ' + i.since : ''}${i.envKeys ? ' · env: ' + i.envKeys.join(', ') : ''}`));
+    const acts = el('div', 'acts');
+    const mode = el('select'); mode.setAttribute('aria-label', 'Mode for every harness');
+    for (const m of ['always', 'session', 'off']) { const o = el('option', null, m === (defaults[i.kind]) ? `${m} (default)` : m); o.value = m; mode.append(o); }
+    mode.value = i.mode || defaults[i.kind] || 'always';
+    mode.onchange = () => save([i], { mode: mode.value }, `mode ${mode.value}`);
+    const yes = el('button', 'yes' + (i.status === 'approved' ? ' on' : ''), 'Approve');
+    const no = el('button', 'no' + (i.status === 'rejected' ? ' on' : ''), 'Reject');
+    yes.onclick = () => save([i], { status: 'approved' }, 'approved');
+    no.onclick = () => save([i], { status: 'rejected' }, 'rejected');
+    acts.append(mode, yes, no);
+    row.append(head, acts);
+    if (i.desc) row.append(el('div', 'desc', i.desc));
+    if (i.note) row.append(el('div', 'note', i.note));
+    const hs = el('div', 'hs');
+    for (const h of (supports[i.kind] || harnesses).filter(h => h !== i.from)) {
+      const c = i.compat && i.compat[h];
+      const m = modeOf(i, h);
+      const set = !!(i.harness && i.harness[h]);
+      const b = el('button', `h ${m}${c ? ' ' + c.level : ''}${set ? ' set' : ''}`);
+      b.append(el('span', 'dot'), el('b', null, h), document.createTextNode(` ${c && c.level === 'block' ? 'won’t work' : m}`));
+      b.title = (c ? c.reason + '\n' : '') + (set ? 'Set for this harness. ' : 'Follows the item mode. ') + 'Click: always → session → off → back to item mode';
+      b.onclick = () => save([i], { harness: { [h]: (i.harness && i.harness[h]) ? NEXT[i.harness[h]] : 'always' } }, `${h}: updated`);
+      hs.append(b);
+      if (c) row.append(el('div', 'note', `${h}: ${c.reason}`));
+    }
+    row.insertBefore(hs, row.children[2] || null);
+    list.append(row);
+  }
+}
+async function save(list, change, label) {
+  for (const i of list) {
+    try { await api('/api/decide', { key: i.key, ...change }); }
+    catch (e) { $('#msg').textContent = e.message === '409' ? 'A sync is running. Try again in a moment.' : 'Could not save: ' + e.message; render(); return; }
+    if (change.status) i.status = change.status;
+    if (change.mode) i.mode = change.mode;
+    if (change.harness) for (const [h, m] of Object.entries(change.harness)) { i.harness = i.harness || {}; if (m === null) delete i.harness[h]; else i.harness[h] = m; }
+  }
+  $('#msg').textContent = `${list.length > 1 ? list.length + ' items ' : ''}${label}. Press "Apply & sync now" or wait for the next scheduled sync.`;
+  render();
+}
+async function load() {
+  const data = await api('/api/items');
+  items = data.items.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+  harnesses = data.harnesses || []; supports = data.supports || {}; defaults = data.defaults || {};
+  $('#projects').textContent = data.projects.length ? 'Projects: ' + data.projects.map(p => `${p.dir} (${p.items.join(', ')})`).join(' · ') : 'No project folders set up yet.';
+  render();
+}
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+document.querySelectorAll('.chip[data-kind]').forEach(b => b.onclick = () => { kind = b.dataset.kind; render(); });
+$('.chip[data-filter]').onclick = () => { issuesOnly = !issuesOnly; render(); };
+$('#q').oninput = render;
+$('#all-yes').onclick = () => { const s = shown(); if (s.length && confirm(`Approve ${s.length} items?`)) save(s, { status: 'approved' }, 'approved'); };
+$('#all-no').onclick = () => { const s = shown(); if (s.length && confirm(`Reject ${s.length} items?`)) save(s, { status: 'rejected' }, 'rejected'); };
+$('#sync').onclick = async () => {
+  $('#sync').disabled = true; $('#msg').textContent = 'Syncing…';
+  try { const out = await api('/api/sync', {}); $('#log').textContent = out.join('\n') || 'Nothing to change.'; $('#msg').textContent = 'Done.'; await load(); }
+  catch (e) { $('#msg').textContent = 'Sync failed: ' + e.message; }
+  $('#sync').disabled = false;
+};
+load().catch(e => { $('#list').replaceChildren(el('div', 'empty', 'Could not load items (' + e.message + '). Reopen the link printed in the terminal.')); });
+</script>
+</body>
+</html>
