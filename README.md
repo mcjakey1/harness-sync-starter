@@ -1,123 +1,163 @@
-# harness-sync
+<h1 align="center">harness-sync-starter</h1>
 
-Install a skill, MCP server, subagent or slash command in one AI coding harness, and it reaches the others.
-Works with Claude Code, Codex, OpenCode and Antigravity (AGY). Any other tool with a `~/.<name>/skills` or
-`~/.config/<name>/skills` folder gets skills automatically. Each item has a mode per harness: **always**
-(installed globally), **session** (only when you start a session with it), or **off**.
+<p align="center">
+  <strong>Sync skills, MCP servers, subagents, and commands across AI coding harnesses.</strong><br>
+  Install a tool once in Claude Code, Codex, OpenCode, or Antigravity and make it available in the others.
+</p>
 
-No dependencies. Needs Node 18 or newer.
+<p align="center">
+  <a href="#the-problem">The problem</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#run-it-locally">Run it locally</a>
+</p>
 
-## Quick start
+<p align="center">
+  <img src="https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white" alt="Requires Node.js 18 or newer">
+  <img src="https://img.shields.io/badge/dependencies-0-blue" alt="Zero runtime dependencies">
+  <img src="https://img.shields.io/badge/harnesses-Claude%20%7C%20Codex%20%7C%20OpenCode%20%7C%20AGY-111827" alt="Supports Claude Code, Codex, OpenCode, and Antigravity">
+</p>
 
-1. Install **Node.js 18+** (no `npm install` needed — zero dependencies).
-2. Clone this repo:
+## The problem
+
+Developers who use multiple AI coding harnesses install the same skills, MCP servers, subagents, and slash commands in each tool by hand. Each harness stores files in a different folder and uses a different configuration format. Keeping those copies aligned takes time and creates drift.
+
+`harness-sync-starter` scans your installed harnesses, converts or links each item into the target formats, and tracks everything it creates in `~/.harness-sync/state.json`. It gives new users a clean starting point with zero personal configuration and zero npm dependencies.
+
+## Quick example
+
+Preview every change before you write any files, then run the sync and review page:
+
+```sh
+node harness-sync.mjs sync --dry-run
+node harness-sync.mjs sync
+node harness-sync.mjs review
+node harness-sync.mjs status
+```
+
+## Features
+
+- **Automatic harness discovery.** Scans Claude Code, Codex, OpenCode, Antigravity (AGY), `~/.agents/skills`, and any `~/.<tool>/skills` or `~/.config/<tool>/skills` folder.
+- **Adapted Claude skills.** Copies Claude Code skills into a shared cache at `~/.harness-sync/adapted` and links other harnesses to that copy. Each copy references [runtime-mappings.md](runtime-mappings.md) to translate Claude-specific tools.
+- **Per-item and per-harness modes.** Set each item to `always` (global), `session` (on demand via `run` or `project`), or `off`. MCP servers default to `session` so unused tools do not fill your context window.
+- **Local browser review page.** Run `node harness-sync.mjs review` to open [review.html](review.html) on `127.0.0.1`. Approve or reject pending items, switch modes, and inspect per-harness compatibility verdicts.
+- **Antigravity context-budget index.** Generates `skills.json` for AGY, plus `~/.harness-sync/skills-index.md` and a small AGY plugin rule (`rules/skills-index.md`). Skills trimmed by AGY's context budget stay searchable.
+- **Safe, reversible writes.** Leaves original files in place and marks generated copies with `harness-sync:generated` or `.harness-sync.json`. Backs up replaced real copies in Codex and AGY so you can restore them.
+- **Zero dependencies.** Runs directly on Node.js 18 or newer with no `npm install` step.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Installed harnesses"] --> B["Scan and deduplicate"]
+    B --> C["Check mode and compatibility"]
+    C --> D["Adapt Claude skills"]
+    C --> E["Convert agents, commands, MCP"]
+    D --> F["Link or write to targets"]
+    E --> F
+    F --> G["Save state.json and sync.log"]
+```
+
+1. **Scan installed harnesses.** The script reads skills, MCP servers, subagents, and commands from each detected harness.
+2. **Deduplicate by priority.** When two harnesses share a name, the first harness in this order wins: Claude, `~/.agents`, Codex, OpenCode, other tools, AGY.
+3. **Check mode and compatibility.** New items found on the first run wait in `pending` state until you approve them. Incompatible items get a `won't work` verdict and do not install on that target.
+4. **Adapt and convert.** Claude skills copy into `~/.harness-sync/adapted`. Agents, commands, and MCP entries convert into each target harness's format.
+5. **Write targets and record state.** The script creates folder links or target files and records every managed path in `~/.harness-sync/state.json`.
+
+### What goes where
+
+| Kind | Read from | Written to |
+|---|---|---|
+| Skills | `~/.claude/skills` (and enabled Claude plugins), `~/.agents/skills`, `~/.codex/skills`, `~/.config/opencode/skills`, AGY `skills/` and plugins, any `~/.<tool>/skills` | A link in each harness's skills folder. AGY receives `skills.json`, `~/.harness-sync/skills-index.md`, and `rules/skills-index.md`. |
+| MCP servers | Claude user config and plugins, `codex mcp list`, `opencode.jsonc`, AGY `mcp_config.json` files | `claude mcp add-json -s user`, `codex mcp add`, `~/.config/opencode/opencode.json`, and `~/.gemini/config/mcp_config.json`. |
+| Subagents | `~/.claude/agents` and plugin agents, OpenCode `agents/`, AGY plugin `agents/` | Converted Markdown files with a `harness-sync:generated` marker. |
+| Commands | `~/.claude/commands` and plugin commands, OpenCode `commands/`, `~/.gemini/commands/*.toml` | Converted files with `$ARGUMENTS` and `{{args}}` translated. |
+
+## Modes and compatibility
+
+| Mode | Effect |
+|---|---|
+| `always` | Installs the item globally in each compatible harness. Default for skills, agents, and commands. |
+| `session` | Keeps the item out of global configs. Loads it only through `run` or `project`. Default for MCP servers. |
+| `off` | Leaves the item only in the harness where you installed it. |
+
+The review page assigns a compatibility verdict to each target harness:
+
+- **`won't work`:** Blocked on that harness. Applies to Claude-only skills (`CLAUDE_ONLY`), SSE or header-authenticated MCP servers in Codex, skills that fail Codex validation, and invalid AGY MCP JSON files.
+- **`needs care`:** Installs with a warning. Applies to items that reference Claude-only tools or subagents with tool limits.
+
+## Run it locally
+
+### Prerequisites
+
+- Node.js 18 or newer
+- One or more supported AI coding harnesses installed on your machine
+
+### Preview and run a sync
+
+1. Clone this repository.
    ```sh
    git clone https://github.com/mcjakey1/harness-sync-starter.git
    cd harness-sync-starter
    ```
-3. Preview what will sync across your installed AI harnesses (Claude Code, Codex, OpenCode, Antigravity, etc.):
+2. Run a dry run to preview every planned change without modifying files.
    ```sh
    node harness-sync.mjs sync --dry-run
    ```
-4. Run your first sync, then open the review page to approve or toggle items per harness:
+3. Run the first sync pass.
    ```sh
    node harness-sync.mjs sync
+   ```
+4. Open the local review page in your browser to approve pending items and choose modes.
+   ```sh
    node harness-sync.mjs review
    ```
+5. Run `sync` again after you finish reviewing items.
+   ```sh
+   node harness-sync.mjs sync
+   ```
+6. Check synced counts and pending items at any time.
+   ```sh
+   node harness-sync.mjs status
+   ```
 
-## Commands
+### Use session items and scheduled sync
 
 ```sh
-node harness-sync.mjs sync --dry-run          # show what would change
-node harness-sync.mjs sync                    # one pass (add --check to re-ask Codex which skills load)
-node harness-sync.mjs review                  # page: approve items, pick modes, see compatibility
-node harness-sync.mjs status                  # pending items, session items, synced counts
-node harness-sync.mjs run claude              # start Claude with every session item
-node harness-sync.mjs run codex --with my-mcp -- --model x   # pick items; args after -- go to the harness
-node harness-sync.mjs project . --add my-mcp,tdd # switch items on in one project folder
-node harness-sync.mjs project . --remove my-mcp
-node harness-sync.mjs install-task            # Windows: run sync every 10 minutes, hidden
-node harness-sync.mjs uninstall-task
+node harness-sync.mjs sync --check                          # re-ask Codex which skills load
+node harness-sync.mjs run claude                            # start Claude with all session items
+node harness-sync.mjs run codex --with my-mcp -- --model x  # pass specific session MCPs and extra args
+node harness-sync.mjs project . --add my-mcp,tdd            # enable items in one project folder
+node harness-sync.mjs project . --remove my-mcp             # remove project-scoped items
+node harness-sync.mjs install-task                          # Windows: run sync every 10 minutes
+node harness-sync.mjs uninstall-task                        # Windows: remove the scheduled task
 ```
 
-## Modes
+### Environment variables
 
-| Mode | Effect |
-|---|---|
-| always | Installed in the harness's global folder or config. Default for skills, agents and commands. |
-| session | Not installed globally. Available through `run` (per launch) or `project` (per folder). Default for MCP servers, because every server's tools load into every session. |
-| off | Stays only in the harness where you installed it. |
-
-Set a mode for all harnesses or override it for one harness on the review page. Modes apply to the copies this tool
-makes. An item you installed natively in a harness stays there in every mode.
-
-**Per launch** (`run`): Claude gets a temporary plugin (`--plugin-dir`) carrying skills, agents, commands and MCP
-servers. Codex gets MCP servers through `-c mcp_servers.<name>...`. OpenCode and AGY have no per-launch switch, so use
-`project` for them.
-
-**Per project** (`project`): skills are linked into `.claude/skills` (Claude, OpenCode) and `.agents/skills` (Codex,
-OpenCode). MCP servers go into `.mcp.json` (Claude), `opencode.json` (OpenCode) and a marked block in
-`.codex/config.toml` (Codex; it reads project config only in folders you have trusted in Codex). The tool adds only
-what that harness lacks globally. It changes only the entries it added, never writes into a config file that git tracks, and keeps the files
-it creates out of git with the repository's `info/exclude` (worktrees and subfolders included). `--remove` undoes everything, including the folders it created.
-
-## Compatibility
-
-Each item gets a verdict per harness, shown on the review page:
-
-- **won't work**: blocked and never installed there. Examples: skills that need claude.ai or Claude Code
-  features (`CLAUDE_ONLY`), SSE or header-authenticated MCP servers for Codex, skills Codex reports it cannot load,
-  and an AGY MCP config file that does not parse.
-- **needs care**: installed, with a warning. Examples: skills, agents and commands that mention Claude-only tools,
-  and agents with tool limits. Copies cannot keep tool limits, so those agents wait for your approval.
-
-Claude skills reach other harnesses as **adapted copies**: one shared copy per skill in `~/.harness-sync/adapted`,
-refreshed when the original changes, with one added line that points to `runtime-mappings.md`. That page maps
-Claude tools (Agent, AskUserQuestion, TodoWrite and others) to their equivalents. Other harnesses link to the
-copy, never to your originals, so a harness that writes into its skills folder can only overwrite a copy.
-
-## What goes where
-
-| Kind | Read from | Written to |
+| Variable | Default | Purpose |
 |---|---|---|
-| Skills | `~/.claude/skills` (+ enabled Claude plugins, claude.ai synced skills), `~/.agents/skills`, `~/.codex/skills`, `~/.config/opencode/skills`, AGY `skills/` and plugins, any `~/.<tool>/skills` | A link in each harness's skills folder. AGY ignores links, so it gets a generated `skills.json`, plus `~/.harness-sync/skills-index.md` referenced by a small AGY plugin rule (`rules/skills-index.md`) so skills trimmed by AGY's context budget stay discoverable. |
-| MCP servers | Claude user config and plugins, `codex mcp list`, `opencode.jsonc`, AGY `mcp_config.json` files | `claude mcp add-json -s user`, `codex mcp add`, a tool-owned `~/.config/opencode/opencode.json` (OpenCode merges it), and entries in AGY's `~/.gemini/config/mcp_config.json` (the file the `agy` CLI loads; plugin-folder MCP files are not relied on). |
-| Subagents | `~/.claude/agents` and plugin agents, OpenCode `agents/`, AGY plugin `agents/` | Converted to each format, with a marker line. |
-| Commands | `~/.claude/commands` and plugin commands, OpenCode `commands/`, `~/.gemini/commands/*.toml` | Converted to each format. `$ARGUMENTS` and `{{args}}` are translated. |
+| `HARNESS_SYNC_HOME` | `~/.harness-sync` | Folder for `state.json`, `sync.log`, `skills-index.md`, and `adapted/`. |
+| `HARNESS_SYNC_AGY_PLUGIN` | `~/.gemini/config/plugins/harness-sync` | AGY plugin folder for `skills.json`, agents, and `rules/skills-index.md`. |
+| `HARNESS_SYNC_PORT` | `0` (random free port) | Local `127.0.0.1` port for the `review` web server. |
+| `HARNESS_SYNC_NO_OPEN` | unset | Set any non-empty value to stop `review` from opening a browser tab. |
 
-When two harnesses have an item with the same name, the first one in this order wins:
-Claude, `~/.agents`, Codex, OpenCode, other tools, AGY.
+## Architecture and limits
 
-After a sync that changed OpenCode items, the tool reloads OpenCode's background server (`opencode reload`),
-because it caches commands and agents.
+### Repository layout
 
-## Safety rules
+| File | Responsibility |
+|---|---|
+| [harness-sync.mjs](harness-sync.mjs) | Main CLI: discovery, compatibility checks, syncing, project scoping, and review server. |
+| [review.html](review.html) | Browser UI served by `node harness-sync.mjs review` to approve items and configure modes. |
+| [runtime-mappings.md](runtime-mappings.md) | Translation reference attached to adapted Claude Code skills for other harnesses. |
 
-- The original stays where you installed it. Copies carry a marker (`harness-sync:generated` or
-  `.harness-sync.json`) and are never read back as originals.
-- The tool only changes or deletes what it created, as recorded in `~/.harness-sync/state.json`. It removes links
-  with a plain rmdir. Before it deletes a folder of its own, it unlinks every link inside it first.
-- Exception: when Codex or AGY have an old real copy of a skill that Claude provides and the skill is deployed
-  there, the copy moves to `~/.codex/skill-backups/harness-sync/` (or `~/.gemini/skills-backup/`). It comes back
-  automatically if you switch the skill to session or off for that harness. If the harness re-creates the copy
-  itself, the tool leaves it alone.
-- An existing item in a target always wins. An MCP server, agent or command that a harness already has under
-  that name is never overwritten.
-- Config files that do not parse are skipped, not rewritten.
+### Safety rules and limits
 
-## Review
-
-On the first run, items that other harnesses already had are marked *pending*. Approve or reject them on the review
-page. Everything that appears after the first run is approved automatically and follows its kind's default mode.
-Rejecting an item removes the copies this tool made.
-
-## Not portable
-
-Hooks, Claude Code Workflow scripts and claude.ai connectors exist only in Claude. OpenCode reads
-`~/.claude/skills` directly, so it sees your own Claude skills unadapted.
-
-## Files outside the repo
-
-`~/.harness-sync/state.json` (decisions, modes, ownership, projects), `sync.log`, `adapted/` (skill copies),
-`session/` (the temporary Claude plugin) and `backups/`. Set `HARNESS_SYNC_HOME` to use another folder, for example
-for a dry run with fresh state.
+- **Originals stay untouched.** The script changes or deletes only files and links recorded in `~/.harness-sync/state.json`.
+- **Existing target items win.** The script never overwrites a native MCP server, agent, or command in a target harness.
+- **Skip invalid configs.** The script leaves unparseable config files untouched.
+- **Project mode stays out of git.** `project --add` never edits git-tracked config files and adds created paths to `.git/info/exclude`.
+- **Non-portable features.** Hooks, Claude Code workflow scripts, and `claude.ai` connectors work only in Claude Code.
+- **Per-launch limits.** `run` supports Claude (`--plugin-dir`) and Codex (`-c mcp_servers...`). OpenCode and AGY use `project` instead.
+- **Scheduled tasks.** `install-task` and `uninstall-task` use Windows Task Scheduler (`schtasks`). On macOS or Linux, schedule `node harness-sync.mjs sync` with `cron` or `launchd`.
